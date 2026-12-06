@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wordle Game Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a chess engine's post-game review — confident, exact, a little cheeky.
+   IDEA: the annotated scoresheet: every guess gets a verdict, like a move marked ?! or !.
+   PICTURE: the player's own board, large, each row annotated with skill verdict, luck and the shrinking word pool.
+   COLOUR and TYPE: white sheet, near-black ink, the game's own green/gold/grey tiles; blue = skill, rose = luck. Archivo + Inter.
+   LAYOUT: board left, scorecard and inputs right; then turn-by-turn table, solver replay, and the comparison table. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#111214);--ink:light-dark(#141518,#ecedf0);--soft:light-dark(#5d616b,#a3a7b1);
+  --line:light-dark(#e3e4e8,#2a2c31);--panel:light-dark(#f4f5f7,#1a1b1f);
+  --g:light-dark(#4f9a5c,#4c8f57);--y:light-dark(#cfa233,#b98f2c);--b:light-dark(#80848c,#45484f);
+  --skill:light-dark(#2f55d4,#7c9bff);--luck:light-dark(#c8336a,#f07aa3);
+  --ok:light-dark(#2f55d4,#7c9bff);--warn:light-dark(#b7791f,#e8b04b);--bad:light-dark(#c2410c,#fb8b4b);--worst:light-dark(#b91c1c,#f87171)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:6px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.band+.band{border-top:1px solid var(--line)}
+.lede{color:var(--soft);margin:10px 0 0;max-width:68ch}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);margin-top:28px;align-items:start}
+.board{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(5,clamp(44px,6.4vw,64px));gap:6px}
+.t{aspect-ratio:1;display:grid;place-items:center;font:800 clamp(22px,3vw,32px) Archivo,sans-serif;color:#fff;border-radius:4px;text-transform:uppercase;box-shadow:inset 0 -3px 0 rgb(0 0 0/.15)}
+.t.G{background:var(--g)}.t.Y{background:var(--y)}.t.B{background:var(--b)}
+.t.empty{background:none;border:2px dashed var(--line);box-shadow:none}
+.note{display:grid;gap:4px}
+.verdict{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.pill{font:700 13px Archivo,sans-serif;padding:3px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+.v0,.v1{background:var(--ok)}.v2{background:var(--soft)}.v3{background:var(--warn)}.v4{background:var(--bad)}.v5{background:var(--worst)}
+.sub{font-size:14px;color:var(--soft)}
+.pool{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.pool i{display:block;height:100%;background:var(--ink)}
+.card{background:var(--panel);border-radius:10px;padding:20px}
+.grades{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.grade b{display:block;font:800 clamp(44px,6vw,64px)/1 Archivo,sans-serif}
+.grade.s b{color:var(--skill)}.grade.l b{color:var(--luck)}
+.grade span{font-size:14px;color:var(--soft)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:18px 0 0;padding:16px 0 0;border-top:1px solid var(--line)}
+.facts dt{font-size:13px;color:var(--soft)}.facts dd{margin:0;font:700 20px Archivo,sans-serif;white-space:nowrap}
+form{display:grid;gap:12px;margin-top:18px}
+label{font-size:14px;font-weight:600;display:grid;gap:5px}
+input[type=text],textarea{font:16px Inter,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+textarea{resize:vertical;min-height:80px;text-transform:lowercase}
+input:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--skill);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.check{display:flex;gap:10px;align-items:center;font-weight:500;min-height:44px}.check input{width:20px;height:20px}
+button{font:700 15px Archivo,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.msg{font-size:14px;color:var(--soft);min-height:1.4em}.msg.err{color:var(--worst)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:13px;font-weight:600;color:var(--soft);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.w{font:700 15px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.04em}
+.mini{display:grid;grid-template-columns:repeat(5,14px);gap:2px;margin-top:3px}.mini i{height:14px;border-radius:2px}
+.mini .G{background:var(--g)}.mini .Y{background:var(--y)}.mini .B{background:var(--b)}
+details{margin-top:6px;font-size:14px}summary{cursor:pointer;color:var(--soft)}
+.words{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px}.words span{font:600 13px Archivo,sans-serif;text-transform:uppercase}
+.bot{display:flex;flex-wrap:wrap;gap:18px;margin-top:16px}
+.bot .tiles{grid-template-columns:repeat(5,36px);gap:4px}.bot .t{font-size:18px}
+.dist{display:grid;grid-template-columns:repeat(7,minmax(22px,1fr));gap:3px;align-items:end;height:42px;min-width:170px}
+.dist i{display:block;background:var(--soft);border-radius:2px 2px 0 0;min-height:1px}.dist i.hit{background:var(--skill)}
+.distlab{display:grid;grid-template-columns:repeat(7,minmax(22px,1fr));gap:3px;font-size:11px;color:var(--soft);text-align:center;min-width:170px}
+tr.me td{background:light-dark(#eef2ff,#1b2140)}
+.tag{font-size:12px;color:var(--soft);display:block}
+.scroll{overflow-x:auto}#cmp td:first-child{min-width:230px}
+.method{columns:2 320px;column-gap:40px;color:var(--soft);font-size:15px}.method p{margin:0 0 12px;break-inside:avoid}
+.method b{color:var(--ink)}
+.x{background:none;border:1px solid var(--line);color:var(--soft);min-height:32px;padding:0 10px;font-size:13px}
+@media (max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}
+  table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
+  .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
+  .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}
+  .stack td:empty{display:none}}
+@media (prefers-reduced-motion:no-preference){.t{animation:flip .35s ease both;animation-delay:calc(var(--i)*60ms)}
+  @keyframes flip{from{transform:scaleY(.2)}to{transform:none}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1 id="headline">Game review</h1>
+  <p class="lede" id="lede">Enter someone's finished Wordle game to see how skilful and how lucky each guess was, and what a solver would have played instead.</p>
+  <div class="top">
+    <div>
+      <div class="board" id="board" aria-live="polite"><p class="sub">Loading word lists…</p></div>
+    </div>
+    <div class="card">
+      <div class="grades">
+        <div class="grade s"><b id="gSkill">–</b><span>Skill · <span id="gSkillN"></span></span></div>
+        <div class="grade l"><b id="gLuck">–</b><span>Luck · <span id="gLuckN"></span></span></div>
+      </div>
+      <dl class="facts" id="facts"></dl>
+      <form id="form" autocomplete="off">
+        <label>Their guesses, in order
+          <textarea id="guesses" spellcheck="false" placeholder="crane moist ghost"></textarea></label>
+        <div class="two">
+          <label>Answer <span class="sub">(only if they missed it)</span><input type="text" id="answer" maxlength="5" spellcheck="false"></label>
+          <label>Player name<input type="text" id="player" maxlength="40" placeholder="e.g. Sam"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="hard"> Played in hard mode</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="submit">Analyse</button>
+          <button type="button" class="ghost" id="save" disabled>Save to comparison</button>
+        </div>
+        <div class="msg" id="msg" role="status"></div>
+      </form>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Turn by turn</h2>
+  <p class="lede">“Expected” is how many more guesses each choice needs on average, counting itself. The gap from the solver's best is what that guess cost in skill.</p>
+  <div class="scroll" style="margin-top:18px"><table class="stack" id="turns"><thead><tr>
+    <th>Turn</th><th>Guess</th><th class="num">Words left</th><th class="num">Info (bits)</th><th class="num">Expected</th><th>Solver's pick</th><th>Best possible answer</th><th class="num">Luck</th>
+  </tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2 id="botHead">The solver on the same word</h2>
+  <p class="lede" id="botLede"></p>
+  <div class="bot" id="bot"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>How this stacks up</h2>
+  <p class="lede" id="cmpLede">Reference bots played all 2,315 classic answers. Saved games from everyone who uses this page appear beside them.</p>
+  <div class="scroll" style="margin-top:18px"><table id="cmp"><thead><tr>
+    <th>Player</th><th class="num">Games</th><th class="num">Avg guesses</th><th>Guess distribution (1–6, X)</th><th class="num">Avg skill</th><th class="num">Avg luck</th><th class="num">Solved</th>
+  </tr></thead><tbody></tbody></table></div>
+  <p class="msg" id="dbNote"></p>
+  <div id="same"></div>
+  <div id="recent"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>How the grading works</h2>
+  <div class="method" style="margin-top:14px">
+    <p><b>The word pool.</b> Before each guess, the page works out every answer still consistent with the colours so far, starting from the 2,315 classic answers. Answers outside that list are added so they can still be graded.</p>
+    <p><b>Expected guesses.</b> A guess splits the pool into groups, one per colour pattern it could show. Each group's size predicts how many guesses remain, using a curve measured by letting the solver play every answer. Averaging over groups gives the guess's expected total.</p>
+    <p><b>Skill.</b> Each guess is compared with the best of all 12,972 legal words (in hard mode, the best legal hard-mode word). The difference is the guesses it cost: Best under 0.01, Excellent under 0.05, Good under 0.12, Inaccuracy under 0.25, Mistake under 0.5, then Blunder. The game's skill score is 100 × e<sup>−cost/1.5</sup>.</p>
+    <p><b>Luck.</b> For each guess, luck is the share of possible colour results that would have left the player worse off (ties count half). 50% is average luck, and the game's score is the mean across guesses. "Luck effect" adds up how many guesses the results saved or cost compared with the average result.</p>
+    <p><b>The solver</b> looks one guess ahead. It averages 3.47 guesses over all answers; the proven best possible strategy averages 3.42. Its picks are often obscure words, so the table also shows the best guess that could still have been the answer.</p>
+    <p><b>Saved games</b> are visible to everyone who can open this page, along with the player name you type. Avg guesses counts a miss as 7. Unofficial tool, not affiliated with The New York Times.</p>
+  </div>
+</div></section>
+
+<script src="engine.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LABELS = ['Best', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
+const CUTS = [0.01, 0.05, 0.12, 0.25, 0.5];
+const vIdx = (loss) => { const i = CUTS.findIndex((x) => loss < x); return i === -1 ? 5 : i; };
+const letter = (s) => s >= 90 ? 'A' : s >= 75 ? 'B' : s >= 60 ? 'C' : s >= 45 ? 'D' : 'F';
+const luckWord = (s) => s >= 75 ? 'very lucky' : s >= 60 ? 'lucky' : s > 40 ? 'about average' : s > 25 ? 'unlucky' : 'very unlucky';
+const f2 = (x) => x.toFixed(2);
+const signed = (x) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
+const SAMPLE = { guesses: 'adieu\nstomp\nghost', player: 'Sample player' };
+
+let eng = null, data = null, result = null, bot = null;
+let db = null, me = null, canWrite = true, docs = [], saving = false;
+
+function tilesHTML(word, pattern, delay = 0) {
+  return `<div class="tiles">${[...word].map((ch, i) => `<div class="t ${pattern[i]}" style="--i:${delay + i}">${esc(ch)}</div>`).join('')}</div>`;
+}
+function miniHTML(pattern) { return `<div class="mini" aria-hidden="true">${[...pattern].map((c) => `<i class="${c}"></i>`).join('')}</div>`; }
+
+function parseWords(text) { return (text.toLowerCase().match(/\b[a-z]{5}\b/g) || []).slice(0, 8); }
+
+function run() {
+  if (!eng) return;
+  const guesses = parseWords($('guesses').value);
+  let answer = ($('answer').value.toLowerCase().match(/[a-z]{5}/) || [])[0] || '';
+  const msg = $('msg'); msg.className = 'msg';
+  if (!guesses.length) { msg.textContent = 'Type at least one five-letter guess.'; return; }
+  if (!answer) answer = guesses[guesses.length - 1];
+  const hard = $('hard').checked;
+  result = WordleEngine.analyze(eng, guesses, answer, { hard, opener: data.opener });
+  bot = WordleEngine.botPlay(eng, answer, { hard, opener: data.opener });
+  const notes = [];
+  const unknown = result.turns.filter((t) => !t.legal).map((t) => t.guess.toUpperCase());
+  if (unknown.length) notes.push(`${unknown.join(', ')} isn't in the word list, but it's still graded.`);
+  if (!eng.isLegal(answer) || eng.index.get(answer) >= eng.nAnswers) notes.push(`${answer.toUpperCase()} isn't one of the classic answers, so it was added to the pool.`);
+  if (result.turns.length < guesses.length) notes.push('Guesses after the solve were ignored.');
+  if (!result.solved && !$('answer').value.trim()) notes.push('Not solved? Enter the answer so the colours are right.');
+  if (hard && result.turns.some((t) => !t.hardOk)) notes.push('Some guesses break hard-mode rules.');
+  msg.textContent = notes.filter(Boolean).join(' ');
+  render();
+  try { localStorage.setItem('wr-last', JSON.stringify({ g: $('guesses').value, a: $('answer').value, p: $('player').value, h: hard })); } catch (e) {}
+}
+
+function render() {
+  const r = result, n = r.turns.length;
+  const name = $('player').value.trim();
+  $('headline').textContent = `${name ? name + "'s" : 'This'} game: ${r.answer.toUpperCase()} in ${r.solved ? n : 'X'}/6`;
+  const worst = r.turns.reduce((w, t) => (t.loss > w.loss ? t : w), r.turns[0]);
+  $('lede').textContent = `Skill ${letter(r.skill)}, ${luckWord(r.luck)}. ` + (worst.loss >= 0.12
+    ? `The costliest guess was ${worst.guess.toUpperCase()} (−${f2(worst.loss)} guesses); the solver preferred ${worst.best[0].word.toUpperCase()}.`
+    : 'No guess cost more than a tenth of a guess — near-solver play.');
+  const rows = r.turns.map((t, i) => {
+    const v = vIdx(t.loss);
+    const w = Math.max(2, 100 * Math.log(t.after + 1) / Math.log(eng.nAnswers + 1));
+    return `<div class="row">${tilesHTML(t.guess, t.pattern, i * 5)}<div class="note">
+      <div class="verdict"><span class="pill v${v}">${LABELS[v]}</span>
+      <span class="sub">${t.loss < 0.005 ? 'matches the solver' : '−' + f2(t.loss) + ' guesses'}${t.luck === null ? '' : ` · luck ${Math.round(t.luck * 100)}%`}</span></div>
+      <div class="sub">${t.before.toLocaleString()} → ${t.after.toLocaleString()} word${t.after === 1 ? '' : 's'} left</div>
+      <div class="pool" aria-hidden="true"><i style="width:${w}%"></i></div></div></div>`;
+  });
+  for (let i = n; i < 6; i++) rows.push(`<div class="row"><div class="tiles">${'<div class="t empty"></div>'.repeat(5)}</div><div></div></div>`);
+  $('board').innerHTML = rows.join('');
+  $('gSkill').textContent = letter(r.skill); $('gSkillN').textContent = `${r.skill}/100`;
+  $('gLuck').textContent = r.luck + '%'; $('gLuckN').textContent = luckWord(r.luck);
+  $('facts').innerHTML = [
+    ['Guesses', r.solved ? `${n}/6` : 'X/6'],
+    ['Solver, same word', `${bot.length}/6`],
+    ['Lost to skill', `−${f2(r.skillLoss)}`],
+    ['Luck effect', signed(r.luckGuesses)],
+  ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  $('turns').tBodies[0].innerHTML = r.turns.map((t, i) => `<tr>
+    <td>${i + 1}</td>
+    <td><span class="w">${esc(t.guess)}</span>${miniHTML(t.pattern)}<span class="tag">${LABELS[vIdx(t.loss)]}${!t.inPool && t.before > 1 ? ' · couldn\'t be the answer' : ''}${$('hard').checked && !t.hardOk ? ' · breaks hard mode' : ''}</span></td>
+    <td class="num">${t.before.toLocaleString()} → ${t.after.toLocaleString()}${t.remaining && t.after > 1 ? `<details><summary>Show</summary><div class="words">${t.remaining.map((w) => `<span>${esc(w)}</span>`).join('')}</div></details>` : ''}</td>
+    <td class="num">${t.bits.toFixed(2)} exp<br>${t.gotBits.toFixed(2)} got</td>
+    <td class="num">${t.expected.toFixed(2)}<br><span class="tag">best ${t.bestExpected.toFixed(2)}</span></td>
+    <td><span class="w">${esc(t.best[0].word)}</span><span class="tag">${t.best.slice(1).map((b) => esc(b.word.toUpperCase())).join(', ')}</span></td>
+    <td><span class="w">${esc(t.bestCand.word)}</span><span class="tag">${t.bestCand.expected.toFixed(2)} expected</span></td>
+    <td class="num">${t.luck === null ? '—' : Math.round(t.luck * 100) + '%'}<br><span class="tag">${signed(t.luckGuesses)}</span></td></tr>`).join('');
+  $('botHead').textContent = `The solver solves ${r.answer.toUpperCase()} in ${bot.length}`;
+  const diff = (r.solved ? n : 7) - bot.length;
+  $('botLede').textContent = `Playing from scratch${r.hard ? ' in hard mode' : ''}, it opens with ${data.opener.word.toUpperCase()} like every game. ` +
+    (diff > 0 ? `That's ${diff} fewer than this player${r.solved ? '' : ' (counting a miss as 7)'}.` : diff < 0 ? `This player beat it by ${-diff} — the solver plays the odds, not this one word.` : 'A tie with this player.');
+  $('bot').innerHTML = bot.map((s, i) => `<div>${tilesHTML(s.guess, s.pattern, i * 5)}<span class="tag">${s.before.toLocaleString()} possible</span></div>`).join('');
+  $('save').disabled = !db || !me || !canWrite || saving;
+  renderCompare();
+}
+
+// ---------- comparison ----------
+function clean(g) {
+  const s = (x) => (typeof x === 'string' ? x : '');
+  const num = (x, lo, hi) => (Number.isFinite(+x) ? Math.min(hi, Math.max(lo, +x)) : null);
+  const guesses = Array.isArray(g.guesses) ? g.guesses.filter((w) => /^[a-z]{5}$/.test(w)).slice(0, 8) : [];
+  const n = num(g.n, 1, 8), skill = num(g.skill, 0, 100), luck = num(g.luck, 0, 100);
+  if (!guesses.length || n === null || skill === null || luck === null || !/^[a-z]{5}$/.test(s(g.answer))) return null;
+  return { id: s(g.id).slice(0, 40), player: s(g.player).trim().slice(0, 40) || 'Unnamed', answer: g.answer, guesses, n, solved: !!g.solved, skill, luck, hard: !!g.hard, at: num(g.at, 0, 1e14) || 0 };
+}
+function allGames() { return docs.flatMap((d) => d.games.map((g) => ({ ...g, mine: d.id === me }))); }
+function distOf(games) { const d = [0, 0, 0, 0, 0, 0, 0]; for (const g of games) d[g.solved && g.n <= 6 ? g.n - 1 : 6]++; return d; }
+function distHTML(d, hit) {
+  const tot = d.reduce((a, b) => a + b, 0) || 1, max = Math.max(...d) || 1;
+  return `<div class="dist" role="img" aria-label="${d.map((x, i) => `${i < 6 ? i + 1 : 'X'}: ${Math.round(100 * x / tot)}%`).join(', ')}">${d.map((x, i) => `<i class="${i === hit ? 'hit' : ''}" style="height:${100 * x / max}%"></i>`).join('')}</div><div class="distlab">${['1', '2', '3', '4', '5', '6', 'X'].map((l) => `<span>${l}</span>`).join('')}</div>`;
+}
+function renderCompare() {
+  if (!result || !data) return;
+  const hit = result.solved && result.guesses <= 6 ? result.guesses - 1 : 6;
+  const rows = data.bots.map((b) => `<tr><td><b>${esc(b.name)}</b><span class="tag">${esc(b.note)}</span></td><td class="num">2,315</td><td class="num">${b.avg.toFixed(2)}</td><td>${distHTML(b.dist, hit)}</td><td class="num">${b.id === 'optimal' ? '100' : '—'}</td><td class="num">—</td><td class="num">${(100 * (1 - b.fails / 2315)).toFixed(1)}%</td></tr>`);
+  const games = allGames();
+  const byPlayer = new Map();
+  for (const g of games) { const k = g.player.toLowerCase(); if (!byPlayer.has(k)) byPlayer.set(k, []); byPlayer.get(k).push(g); }
+  const avg = (gs, f) => gs.reduce((s, g) => s + f(g), 0) / gs.length;
+  const players = [...byPlayer.values()].sort((a, b) => avg(a, (g) => g.skill) < avg(b, (g) => g.skill) ? 1 : -1);
+  const cur = $('player').value.trim().toLowerCase() || 'unnamed';
+  for (const gs of players) {
+    rows.push(`<tr class="${gs[0].player.toLowerCase() === cur ? 'me' : ''}"><td><b>${esc(gs[0].player)}</b><span class="tag">saved games</span></td><td class="num">${gs.length}</td>
+      <td class="num">${avg(gs, (g) => (g.solved ? g.n : 7)).toFixed(2)}</td><td>${distHTML(distOf(gs), hit)}</td>
+      <td class="num">${Math.round(avg(gs, (g) => g.skill))}</td><td class="num">${Math.round(avg(gs, (g) => g.luck))}%</td><td class="num">${Math.round(100 * gs.filter((g) => g.solved).length / gs.length)}%</td></tr>`);
+  }
+  rows.push(`<tr class="me"><td><b>This game</b><span class="tag">${esc(result.answer.toUpperCase())}</span></td><td class="num">1</td><td class="num">${result.solved ? result.guesses : 'X'}</td><td>${distHTML(distOf([{ solved: result.solved, n: result.guesses }]), hit)}</td><td class="num">${result.skill}</td><td class="num">${result.luck}%</td><td class="num">${result.solved ? 'Yes' : 'No'}</td></tr>`);
+  $('cmp').tBodies[0].innerHTML = rows.join('');
+  if (games.length) {
+    const better = games.filter((g) => g.skill < result.skill).length + games.filter((g) => g.skill === result.skill).length / 2;
+    $('cmpLede').textContent = `This game's skill score beats ${Math.round(100 * better / games.length)}% of the ${games.length} saved game${games.length === 1 ? '' : 's'}. Bots played all 2,315 classic answers.`;
+  }
+  const same = games.filter((g) => g.answer === result.answer);
+  $('same').innerHTML = same.length ? `<h3 style="margin:28px 0 8px;font-size:20px">Others who played ${esc(result.answer.toUpperCase())}</h3>${gameTable(same)}` : '';
+  const mine = games.filter((g) => g.mine).sort((a, b) => b.at - a.at).slice(0, 20);
+  $('recent').innerHTML = mine.length ? `<h3 style="margin:28px 0 8px;font-size:20px">Games you saved</h3>${gameTable(mine, true)}` : '';
+}
+function gameTable(gs, del) {
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Guesses</th><th class="num">Result</th><th class="num">Skill</th><th class="num">Luck</th>${del ? '<th></th>' : ''}</tr></thead><tbody>${gs.map((g) => `<tr>
+    <td>${esc(g.player)}${g.hard ? '<span class="tag">hard mode</span>' : ''}</td><td class="w">${g.guesses.map(esc).join(' ')}</td><td class="num">${g.solved ? g.n : 'X'}/6</td>
+    <td class="num">${g.skill}</td><td class="num">${g.luck}%</td>${del ? `<td><button class="x" data-del="${esc(g.id)}">Remove</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+}
+
+async function writeMine(games) {
+  saving = true; $('save').disabled = true;
+  try { await db.doc('games/' + me).set({ games }); return true; }
+  catch (e) {
+    $('msg').className = 'msg err';
+    if (e && e.code === 'invalid_argument') { canWrite = false; $('msg').textContent = 'Your access to this page is view-only, so games can’t be saved.'; }
+    else if (e && e.code === 'quota_exceeded') $('msg').textContent = 'The comparison store is full. Remove some saved games first.';
+    else $('msg').textContent = 'Couldn’t save just now. Try again in a moment.';
+    return false;
+  } finally { saving = false; $('save').disabled = !canWrite; }
+}
+function myGames() { return (docs.find((d) => d.id === me) || { games: [] }).games; }
+
+$('save').addEventListener('click', async () => {
+  if (!result || !db || !me) return;
+  const player = $('player').value.trim().slice(0, 40) || 'Unnamed';
+  const guesses = result.turns.map((t) => t.guess);
+  const dup = myGames().some((g) => g.player === player && g.answer === result.answer && g.guesses.join() === guesses.join());
+  if (dup) { $('msg').textContent = 'Already saved.'; return; }
+  const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player, answer: result.answer, guesses, n: result.guesses, solved: result.solved, skill: result.skill, luck: result.luck, hard: result.hard, at: Date.now() };
+  if (await writeMine([entry, ...myGames()].slice(0, 300))) { $('msg').className = 'msg'; $('msg').textContent = `Saved ${player}'s game to the comparison.`; }
+});
+$('recent').addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-del]')?.dataset.del;
+  if (id && !saving) await writeMine(myGames().filter((g) => g.id !== id));
+});
+$('form').addEventListener('submit', (e) => { e.preventDefault(); run(); });
+$('hard').addEventListener('change', run);
+$('player').addEventListener('input', () => result && render());
+
+async function connect() {
+  const note = $('dbNote');
+  try {
+    if (!window.claude || !window.claude.use) throw 0;
+    db = await window.claude.use('db');
+    const user = await window.claude.use('user');
+    me = user ? await user.id() : null;
+    if (user) { const c = await user.can('data.write'); if (c === false) canWrite = false; }
+  } catch (e) { db = null; }
+  if (!db) { note.textContent = 'Saved games from other players appear here when you open this page signed in on claude.ai.'; return; }
+  if (!canWrite) note.textContent = 'You can view saved games, but your access doesn’t allow saving new ones.';
+  if (result) $('save').disabled = !me || !canWrite;
+  const timer = setTimeout(() => { note.textContent = 'Saved games can’t be reached yet.'; }, 10000);
+  db.collection('games').onSnapshot((snap) => {
+    if (!snap.metadata.fromCache) { clearTimeout(timer); if (note.textContent.startsWith('Saved games can’t')) note.textContent = ''; }
+    docs = snap.docs.map((d) => { const b = d.data() || {}; return { id: d.id, games: (Array.isArray(b.games) ? b.games : []).map(clean).filter(Boolean) }; });
+    if (!docs.some((d) => d.games.length) && !note.textContent) note.textContent = 'No saved games yet. Analyse a game and press “Save to comparison” to start the leaderboard.';
+    else if (docs.some((d) => d.games.length) && note.textContent.startsWith('No saved')) note.textContent = '';
+    renderCompare();
+  }, () => { clearTimeout(timer); note.textContent = 'Saved games are unavailable right now.'; });
+}
+
+(async () => {
+  try {
+    data = await (await fetch('data.json')).json();
+    const split = (s) => s.match(/.{5}/g);
+    eng = new WordleEngine.Engine(split(data.answers), split(data.allowed), data.model);
+  } catch (e) { $('board').innerHTML = '<p class="msg err">Couldn’t load the word lists. Reload to try again.</p>'; return; }
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem('wr-last')); } catch (e) {}
+  $('guesses').value = last ? last.g : SAMPLE.guesses;
+  $('answer').value = last ? last.a : '';
+  $('player').value = last ? last.p : SAMPLE.player;
+  $('hard').checked = !!(last && last.h);
+  if (!last) $('msg').textContent = 'Showing a sample game. Replace the guesses with your own.';
+  const keep = $('msg').textContent;
+  run();
+  if (!last) $('msg').textContent = keep;
+  connect();
+})();
+}
+</script>
+</body>
+</html>
